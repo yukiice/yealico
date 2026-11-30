@@ -333,6 +333,12 @@ export function ReaderScreen({
   const [index, setIndex] = useState(() => Math.max(0, restored?.index ?? 0));
   const [aspects, setAspects] = useState<Record<string, number>>({});
   const [failed, setFailed] = useState<Record<number, boolean>>({});
+  /**
+   * 底图补救：RN 新架构（Fabric）下 `<Image>` 不会把 `source.headers`
+   * 应用到实际请求，需要 Referer 的图床一律 403。这里用 fetch（走脚本层，
+   * 请求头正常）把图取回来转成 data URI，只对已失败的几张生效。
+   */
+  const [rescued, setRescued] = useState<Record<string, string>>({});
   const [tokens, setTokens] = useState<Record<number, number>>({});
   const [laidOut, setLaidOut] = useState(0);
   const [restoreDone, setRestoreDone] = useState(!needsRestore);
@@ -767,7 +773,75 @@ export function ReaderScreen({
   };
 
   // 图床失败只上报前几条，避免把调试页刷满；URL 用于判断是域名、签名还是请求头问题。
-  const markFailed = (position: number, uri: string): void => {
+  /**
+   * 把 Blob 读成 data URI。RN 的 FileReader 支持 readAsDataURL。
+   */
+  const blobToDataUri = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error ?? new Error('read failed'));
+      reader.readAsDataURL(blob);
+    });
+
+  /**
+   * 图片失败后补一次带状态码的探测，成功则直接补救这张图。
+   *
+   * `<Image>` 的 onError 只给布尔结果，区分不了 403（防盗链）、404
+   * 和超时；而这三种的处理方式完全不同。这里用一次 fetch 把状态码
+   * 写进诊断，并在成功时把字节取回来转成 data URI 重渲染——
+   * Fabric 下 `<Image>` 不应用 source.headers，这一步是绕开它的唯一办法。
+   */
+  const probeImage = async (
+    position: number,
+    uri: string,
+  ): Promise<void> => {
+    const started = Date.now();
+    try {
+      const response = await fetch(uri, { method: 'GET', headers });
+      debug.record({
+        stage: 'gallery',
+        label: `图片探测 #${position + 1}`,
+        counts: { status: response.status, ms: Date.now() - started },
+        urls: [uri],
+      });
+      if (!response.ok) {
+        return;
+      }
+      const dataUri = await blobToDataUri(await response.blob());
+      setRescued(current => ({ ...current, [uri]: dataUri }));
+      // 补救成功后把「这一张加载失败」的占位去掉。
+      setFailed(current => {
+        if (!current[position]) {
+          return current;
+        }
+        const next = { ...current };
+        delete next[position];
+        return next;
+      });
+    } catch (cause) {
+      debug.record({
+        stage: 'gallery',
+        label: `图片探测失败 #${position + 1}`,
+        counts: { ms: Date.now() - started },
+        diagnostics: [
+          {
+            fieldPath: 'image',
+            code: 'NETWORK_ERROR',
+            detail: cause instanceof Error ? cause.message : String(cause),
+            severity: 'error',
+          },
+        ],
+        urls: [uri],
+      });
+    }
+  };
+
+  const markFailed = (
+    position: number,
+    uri: string,
+    reason?: string,
+  ): void => {
     setFailed(current =>
       current[position] ? current : { ...current, [position]: true },
     );
@@ -779,9 +853,21 @@ export function ReaderScreen({
       stage: 'gallery',
       label: `图片加载失败 #${position + 1}`,
       counts: { image: position + 1 },
-      diagnostics: [],
+      // <Image> 的 onError 只给布尔结果，原生错误文案是唯一能区分
+      // 「解码失败」与「网络错误」的线索，有就写进诊断。
+      diagnostics: reason
+        ? [
+            {
+              fieldPath: 'image',
+              code: 'NETWORK_ERROR',
+              detail: reason,
+              severity: 'error',
+            },
+          ]
+        : [],
       urls: [uri],
     });
+    probeImage(position, uri).catch(() => {});
   };
 
   return (
@@ -832,7 +918,9 @@ export function ReaderScreen({
               }}>
               <Image
                 key={tokens[position] ?? 0}
-                source={{ uri, headers }}
+                source={
+                  rescued[uri] ? { uri: rescued[uri] } : { uri, headers }
+                }
                 style={[
                   styles.image,
                   { aspectRatio: aspects[uri] ?? DEFAULT_ASPECT_RATIO },
@@ -841,7 +929,9 @@ export function ReaderScreen({
                 resizeMethod="resize"
                 fadeDuration={0}
                 onLoad={event => handleImageLoad(uri, event)}
-                onError={() => markFailed(position, uri)}
+                onError={event =>
+                  markFailed(position, uri, event.nativeEvent.error)
+                }
               />
               {failed[position] ? (
                 <View style={styles.blockError}>
@@ -893,10 +983,14 @@ export function ReaderScreen({
                     {ordered.map(({ uri, original }) => (
                       <Image
                         key={`${screenIndex}:${original}:${uri}`}
-                        source={{ uri, headers }}
+                        source={
+                          rescued[uri] ? { uri: rescued[uri] } : { uri, headers }
+                        }
                         style={styles.spreadImage}
                         resizeMode="contain"
-                        onError={() => markFailed(original, uri)}
+                        onError={event =>
+                          markFailed(original, uri, event.nativeEvent.error)
+                        }
                       />
                     ))}
                   </View>
