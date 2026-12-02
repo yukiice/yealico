@@ -1,9 +1,39 @@
 import {
   CHROME_AUTO_HIDE_MS,
   estimateOffset,
+  isTapGesture,
   preloadWindow,
   resolveReaderTap,
+  TAP_MAX_MS,
+  TAP_SLOP,
 } from '../src/app/ReaderScreen';
+
+describe('isTapGesture', () => {
+  const at = (x: number, y: number, ms = 0) => ({ x, y, at: 1_000 + ms });
+
+  it('竖直滑动不算点击', () => {
+    // 这正是“上下滑被当成点击，于是在末页直接跳到下一章”的回归用例。
+    expect(isTapGesture(at(200, 300), at(200, 700, 120))).toBe(false);
+  });
+
+  it('水平滑动也不算点击', () => {
+    expect(isTapGesture(at(100, 400), at(400, 400, 150))).toBe(false);
+  });
+
+  it('手指轻微抖动仍算点击', () => {
+    expect(isTapGesture(at(200, 400), at(206, 405, 180))).toBe(true);
+  });
+
+  it('原地长按不算点击', () => {
+    expect(isTapGesture(at(200, 400), at(200, 400, TAP_MAX_MS + 100))).toBe(
+      false,
+    );
+  });
+
+  it('位移刚好在阀值内仍算点击', () => {
+    expect(isTapGesture(at(200, 400), at(200 + TAP_SLOP, 400, 100))).toBe(true);
+  });
+});
 
 describe('resolveReaderTap', () => {
   const width = 400;

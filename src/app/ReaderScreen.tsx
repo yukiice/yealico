@@ -35,6 +35,30 @@ export const CHROME_AUTO_HIDE_MS = 3_000;
 
 export type ReaderTap = 'prev' | 'next' | 'toggle';
 
+/** 点击容忍的最大位移（dp）与最长按压时长（ms）。 */
+export const TAP_SLOP = 12;
+export const TAP_MAX_MS = 400;
+
+export interface TouchPoint {
+  x: number;
+  y: number;
+  at: number;
+}
+
+/**
+ * 判断一次触摸是否是“点击”而不是滚动/拖动。
+ *
+ * 阅读器把内容区包了一层点击热区，如果直接用 Pressable 的 onPress，
+ * 竖滑时滚动未必能及时抢走响应，于是滑动会被当成一次点击；在末页，
+ * 右侧三分区就是“下一章”，于是上下滑变成了直接切章。
+ *
+ * 这里同时限制位移与时长：超过任一阈值都判为滑动，不触发点击。
+ */
+export function isTapGesture(start: TouchPoint, end: TouchPoint): boolean {
+  const distance = Math.hypot(end.x - start.x, end.y - start.y);
+  return distance <= TAP_SLOP && end.at - start.at <= TAP_MAX_MS;
+}
+
 /**
  * 沉浸式点击分区：左右 30% 翻页，中间切换工具栏。
  * 宽度未知时一律当作切换，避免误翻页。
@@ -379,6 +403,8 @@ export function ReaderScreen({
   const offsetRatioRef = useRef(restored?.offsetRatio ?? 0);
   const restoreRatioRef = useRef(restoredRatio);
   const loadingMore = useRef(false);
+  /** 本次触摸的起点：用于区分“点击”与“滚动”，见 isTapGesture。 */
+  const touchStart = useRef<{ x: number; y: number; at: number } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -705,7 +731,10 @@ export function ReaderScreen({
 
   /**
    * 沉浸式点击：左右三分之一翻页，中间切换工具栏。
-   * 页首/页尾的翻页会跨章或触发继续加载，避免用户只能找按钮。
+   *
+   * 边界不跨章：切上/下一章只走底部专用按钮（与滚动误触保持同一策略，
+   * 避免一次误触就把阅读进度带到别的章节）。到边界时改为呼出工具栏，
+   * 让用户看得到按钮在哪。
    */
   const handleTap = (locationX: number): void => {
     const width = mode === 'paged' ? pagedWidth : readerWidth;
@@ -719,11 +748,6 @@ export function ReaderScreen({
         goToImage(index - 1);
         return;
       }
-      if (hasPrevChapter) {
-        persistProgress();
-        onSelectChapter?.(chapterIndex - 1);
-        return;
-      }
       setChromeVisible(true);
       return;
     }
@@ -733,11 +757,6 @@ export function ReaderScreen({
     }
     if (chapterHasMorePages) {
       maybeLoadMore();
-      return;
-    }
-    if (hasNextChapter) {
-      persistProgress();
-      onSelectChapter?.(chapterIndex + 1);
       return;
     }
     setChromeVisible(true);
@@ -875,9 +894,32 @@ export function ReaderScreen({
       style={styles.root}
       onLayout={event => setReaderWidth(event.nativeEvent.layout.width)}>
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
-      <Pressable
+      <View
         style={styles.content}
-        onPress={event => handleTap(event.nativeEvent.locationX)}>
+        onTouchStart={event => {
+          touchStart.current = {
+            x: event.nativeEvent.pageX,
+            y: event.nativeEvent.pageY,
+            at: Date.now(),
+          };
+        }}
+        onTouchEnd={event => {
+          const start = touchStart.current;
+          touchStart.current = null;
+          if (
+            start &&
+            isTapGesture(start, {
+              x: event.nativeEvent.pageX,
+              y: event.nativeEvent.pageY,
+              at: Date.now(),
+            })
+          ) {
+            handleTap(event.nativeEvent.locationX);
+          }
+        }}
+        onTouchCancel={() => {
+          touchStart.current = null;
+        }}>
       {images.length > 0 && mode === 'scroll' ? (
         <FlatList
           ref={scrollListRef}
@@ -1019,7 +1061,7 @@ export function ReaderScreen({
             ) : null}
           </View>
         ) : null}
-      </Pressable>
+      </View>
 
       {images.length > 1 ? (
         <View style={styles.progressTrack} pointerEvents="none">
@@ -1119,12 +1161,10 @@ export function ReaderScreen({
                   persistProgress();
                   onSelectChapter?.(chapterIndex + 1);
                 }}
-                disabled={!hasNextChapter || chapterHasMorePages}
-                style={[
-                  styles.pill,
-                  (!hasNextChapter || chapterHasMorePages) &&
-                    styles.pillDisabled,
-                ]}>
+                // 不再因为「本章还有未加载页」而禁用：切章是用户的明确意愿，
+                // 按钮置灰却不给理由，只会让人以为坏了。
+                disabled={!hasNextChapter}
+                style={[styles.pill, !hasNextChapter && styles.pillDisabled]}>
                 <Text style={styles.pillText}>下一章</Text>
               </Pressable>
             ) : null}
