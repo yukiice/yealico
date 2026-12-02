@@ -56,15 +56,37 @@ Yealico 的 `jsNeeded*` 标记是按阶段声明的（`jsNeededIndex` / `jsNeede
 | UA 陷阱 | 移动端 UA 会被 301 到 `http://m.manhuagui.com`，release 构建默认禁止明文 HTTP；两条抓取路径都固定 macOS Chrome 126 才安全 |
 | 网络 | 国内直连 `www.manhuagui.com:443` 超时（真机 `nc` 验证），需要代理才能拉取 |
 
-## 4. 验证
+## 5. 图片请求头与 Fabric 限制
+
+漫画柜的图片走 `eu.hamreus.com` 签名地址，**必须带 Referer 才返回 200**，缺了直接 403。用同一签名 URL 做对照实验：
+
+| 请求头 | 状态码 |
+| --- | --- |
+| 无 | 403 |
+| 仅 User-Agent | 403 |
+| 仅 Referer | 200 |
+| UA + Referer | 200 |
+
+问题在于 `newArchEnabled=true`（Fabric）下，`<Image>` 的 `source.headers` 不会应用到实际请求：同一 URL，`fetch` 返回 200，`<Image>` 返回 `Unexpected HTTP code 403`。诊断面板里两条记录可以直接对照。
+
+因此阅读器加了补救：图片 `onError` 后用 `fetch`（走脚本层，请求头正常）取回字节，转成 data URI 重新渲染，并清掉失败占位。只对失败的页面生效，代价是那几张图内存增加约 33%。
+
+同时把 HTTP 状态码和原生 `onError` 文案写进诊断——`<Image>` 只给布尔结果，没有这两项无法区分 403、404 与超时。
+
+彻底修法可以关闭 Fabric 验证，或换用支持自定义请求头的图片组件，但影响面较大，暂未动。
+
+## 6. 验证
 
 - `npm run typecheck`、`npm run lint` 干净。
-- `npm test`：31 suites / 178 tests 通过。
-- 真机（PKB110，release 包，走代理）：内置站点一键添加 → 列表出封面（蜘蛛侠、无限正义联盟V2、扎坦娜V4、西海岸复仇者V2 等）→ 进入第 59 回，显示「第 1 / 453 章 · 已载 4 页 / 20」并渲染图片。
+- `npm test`：32 suites / 181 tests 通过。
+- 真机（PKB110，release 包，走代理）：内置站点一键添加 → 列表出封面 → 进入章节 → 阅读器连续滚动出图。
+- 图片补救链路经诊断面板验证：`图片加载失败 → 403`，`图片探测 → 200`，随后正常出图。
+- 返回键：详情 → 列表、阅读器 → 详情均正常回退，应用不再退出。
 - 回归：拷贝漫画列表在改动后仍正常渲染。
 
-## 5. 未做
+## 7. 未做
 
 - 站内搜索（`searchUrl` + `searchRule`）未在漫画柜上验证。
 - 已装站点的规则标记迁移。
 - 内置站点目前只有漫画柜一条。
+- 「闪退」未拿到崩溃栈，`logcat -b crash` 无 Yealico 记录，需要复现路径。
