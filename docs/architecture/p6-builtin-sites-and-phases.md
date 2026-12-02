@@ -89,4 +89,4 @@ Yealico 的 `jsNeeded*` 标记是按阶段声明的（`jsNeededIndex` / `jsNeede
 - 站内搜索（`searchUrl` + `searchRule`）未在漫画柜上验证。
 - 已装站点的规则标记迁移。
 - 内置站点目前只有漫画柜一条。
-- 「闪退」未拿到崩溃栈，`logcat -b crash` 无 Yealico 记录，需要复现路径。
+- 「闪退」暂不处理（2026-11-30 确认延后）：`logcat -b crash` 无 Yealico 崩溃栈，无法定位；返回键导致的“重载”与图片 403 均已修复，若再现则按新问题重新排查。
