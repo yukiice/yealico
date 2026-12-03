@@ -24,12 +24,15 @@ export function SiteActionsSheet({
   onClose,
   onToggleWebView,
   onSaveCookies,
+  onOpenSession,
   onDelete,
 }: {
   site: StoredSite | null;
   onClose: () => void;
   onToggleWebView: (site: StoredSite) => void;
   onSaveCookies: (site: StoredSite, cookies: string) => void;
+  /** 打开可见的站内会话，登录/过风控后由原生回传 Cookie。 */
+  onOpenSession: (site: StoredSite) => void;
   onDelete: (site: StoredSite) => void;
 }): React.JSX.Element {
   const [mode, setMode] = useState<Mode>('menu');
@@ -82,6 +85,22 @@ export function SiteActionsSheet({
             <Text style={[styles.value, site?.forceWebView && styles.valueOn]}>
               {site?.forceWebView ? 'WebView' : '自动'}
             </Text>
+          </Pressable>
+          <Pressable
+            testID="open-session"
+            onPress={() => {
+              if (site) {
+                onOpenSession(site);
+              }
+            }}
+            style={styles.row}>
+            <View style={styles.rowMain}>
+              <Text style={styles.rowTitle}>打开网站并同步 Cookie</Text>
+              <Text style={styles.rowMeta}>
+                在站内登录或过风控，点“完成”自动取回真实 Cookie
+              </Text>
+            </View>
+            <Text style={styles.chevron}>›</Text>
           </Pressable>
           <Pressable
             testID="open-cookie"

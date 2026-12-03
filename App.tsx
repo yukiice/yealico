@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   StatusBar,
   StyleSheet,
@@ -13,7 +14,9 @@ import { SiteActionsSheet } from './src/app/SiteActionsSheet';
 import { SiteSwitcher } from './src/app/SiteSwitcher';
 import { SiteWorkspace } from './src/app/SiteWorkspace';
 import type { StoredSite } from './src/app/ruleImport';
+import { mergeCookies } from './src/app/cookies';
 import { pickInitialSite } from './src/app/siteLibrary';
+import { openSiteSession } from './src/platform/nativeWebView';
 import { lightTheme as theme } from './src/app/theme';
 import { useSiteLibrary } from './src/app/useSiteLibrary';
 
@@ -45,6 +48,34 @@ function App(): React.JSX.Element {
     StatusBar.currentHeight && StatusBar.currentHeight > 0
       ? StatusBar.currentHeight
       : 24;
+
+  /**
+   * 打开可见的站内会话，拿到真实 Cookie 后落盘。
+   *
+   * 不少站点的校验绑在会话 Cookie 上（登录态、cf_clearance 之类），
+   * 手粘很难拿全；这里让用户在 WebView 里正常登录，再由原生读 CookieManager。
+   */
+  const openSiteSessionFor = async (site: StoredSite): Promise<void> => {
+    setActionsSite(null);
+    try {
+      const cookie = await openSiteSession(
+        `https://${site.domain}/`,
+        site.cookies,
+      );
+      if (!cookie) {
+        Alert.alert('未取到 Cookie', '会话已关闭，但该站点没有留下 Cookie。');
+        return;
+      }
+      const merged = mergeCookies(site.cookies, cookie);
+      await library.setCookies(site.id, merged);
+      Alert.alert('已同步 Cookie', `已保存 ${merged.length} 个字符。`);
+    } catch (cause) {
+      Alert.alert(
+        '打开站点失败',
+        cause instanceof Error ? cause.message : String(cause),
+      );
+    }
+  };
 
   const selectSite = (site: StoredSite): void => {
     setActiveSiteId(site.id);
@@ -132,6 +163,9 @@ function App(): React.JSX.Element {
         }}
         onSaveCookies={(site, cookies) => {
           library.setCookies(site.id, cookies).catch(() => {});
+        }}
+        onOpenSession={site => {
+          openSiteSessionFor(site).catch(() => {});
         }}
         onDelete={site => {
           library.removeSite(site.id).catch(() => {});

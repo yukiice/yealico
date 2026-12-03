@@ -17,6 +17,8 @@ interface NativeWebViewRenderer {
     waitForSelector: string | null,
     timeoutMs: number,
   ): Promise<{ url: string; body: string; cookie?: string }>;
+  /** 打开可见的站内会话，关闭时回传该地址下的 Cookie。 */
+  openSession?(url: string, cookie: string | null): Promise<string>;
 }
 
 function nativeRenderer(): NativeWebViewRenderer {
@@ -31,6 +33,25 @@ function nativeRenderer(): NativeWebViewRenderer {
     throw new Error('Native WebViewRenderer module is not available');
   }
   return module;
+}
+
+/**
+ * 打开站内浏览会话：用户在 WebView 里登录/过风控，关闭后取回 Cookie。
+ *
+ * 不返回页面 HTML，只关心 CookieManager 里落下的东西；已经有 Cookie 时
+ * 会先写进去，所以重复打开是在原会话上继续，不会把登录态清掉。
+ */
+export async function openSiteSession(
+  url: string,
+  cookie?: string,
+): Promise<string> {
+  const module = NativeModules.WebViewRenderer as
+    | NativeWebViewRenderer
+    | undefined;
+  if (!module || typeof module.openSession !== 'function') {
+    throw new Error('当前运行环境不支持站内会话（需要 Android 原生模块）');
+  }
+  return module.openSession(url, cookie ?? null);
 }
 
 /**

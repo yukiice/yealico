@@ -75,16 +75,26 @@ Yealico 的 `jsNeeded*` 标记是按阶段声明的（`jsNeededIndex` / `jsNeede
 
 彻底修法可以关闭 Fabric 验证，或换用支持自定义请求头的图片组件，但影响面较大，暂未动。
 
-## 6. 验证
+## 6. 站内会话与 Cookie
+
+站点操作面板里的「打开网站并同步 Cookie」会弹一个可见的全屏 WebView（原生 Dialog）：用户在站内正常登录或过风控，点「完成」后从 `CookieManager` 读出该域名的 Cookie 并落盘。
+
+- 只读当前站点域名的 Cookie；已有 Cookie 会先写进 WebView，重复打开是继续会话，不会清掉登录态。
+- 新旧 Cookie 按名字合并（`src/app/cookies.ts`）：同名以新值为准，其余保留，避开「根路径 Cookie 覆盖全量」的问题。
+- 用 Dialog 而不是往 Activity 叠 View：系统返回键会触发取消，收尾一定发生；对话框顶部留出状态栏高度，否则「完成」会被状态栏盖住。
+- 已验证（PKB110，release）：会话页正常渲染漫画柜首页，点「完成」弹出「已同步 Cookie，已保存 425 个字符」。
+
+## 7. 验证
 
 - `npm run typecheck`、`npm run lint` 干净。
-- `npm test`：32 suites / 181 tests 通过。
+- `npm test`：33 suites / 191 tests 通过。
 - 真机（PKB110，release 包，走代理）：内置站点一键添加 → 列表出封面 → 进入章节 → 阅读器连续滚动出图。
 - 图片补救链路经诊断面板验证：`图片加载失败 → 403`，`图片探测 → 200`，随后正常出图。
 - 返回键：详情 → 列表、阅读器 → 详情均正常回退，应用不再退出。
+- 站内会话：保存的 Cookie 与旧值按名字合并后写入站点库。
 - 回归：拷贝漫画列表在改动后仍正常渲染。
 
-## 7. 未做
+## 8. 未做
 
 - 站内搜索（`searchUrl` + `searchRule`）未在漫画柜上验证。
 - 已装站点的规则标记迁移。

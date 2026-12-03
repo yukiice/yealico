@@ -1,16 +1,22 @@
 package com.yealico
 
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.content.pm.ApplicationInfo
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import java.net.HttpURLConnection
 import java.net.URL
 import com.facebook.react.bridge.Promise
@@ -354,6 +360,129 @@ class WebViewRendererModule(
     }
     activeWebView = null
     (container.parent as? ViewGroup)?.removeView(container)
+  }
+
+  private var sessionDialog: Dialog? = null
+  private var sessionWebView: WebView? = null
+  private var sessionPromise: Promise? = null
+
+  /**
+   * 打开一个可见的站内浏览会话，供用户登录或过风控，关闭时回传该站 Cookie。
+   *
+   * 用全屏 Dialog 而不是直接 addContentView：系统返回键会自动取消 Dialog，
+   * 能保证收尾一定发生，不会留一个看不见的 WebView 在后台。
+   */
+  @ReactMethod
+  fun openSession(url: String, cookie: String?, promise: Promise) {
+    val activity = reactContext.currentActivity
+    if (activity == null) {
+      promise.reject("no_activity", "no current activity")
+      return
+    }
+    UiThreadUtil.runOnUiThread {
+      if (sessionDialog != null) {
+        promise.reject("busy", "a site session is already open")
+        return@runOnUiThread
+      }
+      if (!cookie.isNullOrEmpty()) {
+        val manager = CookieManager.getInstance()
+        manager.setAcceptCookie(true)
+        manager.setCookie(url, cookie)
+        manager.flush()
+      }
+
+      val root = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(Color.BLACK)
+        // 无标题栏主题会画到状态栏下，这里让出状态栏高度，
+        // 否则「完成」按钮会被时间/信号遮住而点不到。
+        val statusBarId =
+          resources.getIdentifier("status_bar_height", "dimen", "android")
+        val statusBarHeight =
+          if (statusBarId > 0) resources.getDimensionPixelSize(statusBarId) else 0
+        setPadding(0, statusBarHeight, 0, 0)
+      }
+      val bar = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(28, 28, 28, 28)
+      }
+      val title = TextView(activity).apply {
+        text = "站点会话"
+        setTextColor(Color.WHITE)
+        textSize = 16f
+      }
+      val done = Button(activity).apply { text = "完成" }
+      bar.addView(
+        title,
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+      )
+      bar.addView(done)
+      root.addView(
+        bar,
+        LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT,
+          ViewGroup.LayoutParams.WRAP_CONTENT,
+        ),
+      )
+
+      val webView = WebView(activity).apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.databaseEnabled = true
+        settings.loadsImagesAutomatically = true
+        settings.userAgentString = browserUserAgent
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+      }
+      root.addView(
+        webView,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+      )
+
+      val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar)
+      dialog.setContentView(root)
+      dialog.setOnCancelListener { finishSession(url) }
+      dialog.window?.setLayout(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+      )
+
+      sessionDialog = dialog
+      sessionWebView = webView
+      sessionPromise = promise
+      done.setOnClickListener { finishSession(url) }
+
+      webView.loadUrl(
+        url,
+        mapOf("Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8"),
+      )
+      dialog.show()
+    }
+  }
+
+  private fun finishSession(url: String) {
+    val promise = sessionPromise ?: return
+    sessionPromise = null
+
+    val manager = CookieManager.getInstance()
+    val cookies = manager.getCookie(url).orEmpty()
+    manager.flush()
+
+    val webView = sessionWebView
+    sessionWebView = null
+    webView?.apply {
+      stopLoading()
+      webViewClient = WebViewClient()
+      destroy()
+    }
+
+    val dialog = sessionDialog
+    sessionDialog = null
+    dialog?.setOnCancelListener(null)
+    dialog?.dismiss()
+
+    promise.resolve(cookies)
   }
 
   private fun decodeJavascriptString(raw: String?): String {
