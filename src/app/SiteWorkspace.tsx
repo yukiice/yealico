@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   FlatList,
   Image,
   Pressable,
@@ -28,6 +29,11 @@ import type { ReadingProgressRepository } from './readingProgress';
 import { createRuleFetcherForPlan } from './ruleFetcherForPlan';
 import { DiagnosticsSheet } from './DiagnosticsSheet';
 import { useAndroidBack } from './useAndroidBack';
+import {
+  clearImageCache,
+  formatBytes,
+  getImageCacheSize,
+} from '../platform/imageDownloader';
 import { BottomNav } from './BottomNav';
 import type { BottomTab } from './BottomNav';
 import { lightTheme as theme } from './theme';
@@ -78,6 +84,50 @@ export function SiteWorkspace({
   const [selectedItem, setSelectedItem] = useState<ExtractItem | null>(null);
   const [tab, setTab] = useState<BottomTab>('discover');
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  /** 图片缓存占用；undefined 表示还没读到（非 Android 环境也拿不到）。 */
+  const [cacheBytes, setCacheBytes] = useState<number | undefined>(undefined);
+
+  // 进「我」页时刷新一次缓存占用，避免显示上一次的旧值。
+  useEffect(() => {
+    if (tab !== 'me') {
+      return;
+    }
+    let active = true;
+    getImageCacheSize()
+      .then(size => {
+        if (active) {
+          setCacheBytes(size);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setCacheBytes(undefined);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab]);
+
+  const clearCache = (): void => {
+    Alert.alert(
+      '清理图片缓存',
+      `当前占用 ${formatBytes(cacheBytes)}。清理后已下载的图片需要重新下载。`,
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '清理',
+          style: 'destructive',
+          onPress: () => {
+            clearImageCache()
+              .then(() => getImageCacheSize())
+              .then(size => setCacheBytes(size))
+              .catch(() => {});
+          },
+        },
+      ],
+    );
+  };
 
   // 返回键优先级：退出详情 → 回发现页；都不适用时交给系统退出。
   // 阅读器/章节选择器会各自注册更晚的监听，因此先关更上层。
@@ -247,6 +297,14 @@ export function SiteWorkspace({
               style={[styles.meButton, styles.meButtonSecondary]}>
               <Text style={[styles.meButtonText, styles.meButtonSecondaryText]}>
                 诊断
+              </Text>
+            </Pressable>
+            <Pressable
+              testID="image-cache"
+              onPress={clearCache}
+              style={[styles.meButton, styles.meButtonSecondary]}>
+              <Text style={[styles.meButtonText, styles.meButtonSecondaryText]}>
+                图片缓存 {formatBytes(cacheBytes)} · 清理
               </Text>
             </Pressable>
           </View>

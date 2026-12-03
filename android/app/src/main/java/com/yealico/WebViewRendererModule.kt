@@ -577,6 +577,38 @@ class WebViewRendererModule(
     return names.sorted().joinToString("&") { "$it=${headers.getString(it).orEmpty()}" }
   }
 
+  /** 图片缓存当前占用字节数，用于设置页展示。 */
+  @ReactMethod
+  fun getImageCacheSize(promise: Promise) {
+    Thread {
+      try {
+        val directory = File(reactApplicationContext.cacheDir, "images")
+        val size = directory.listFiles()?.sumOf { it.length() } ?: 0L
+        promise.resolve(size.toDouble())
+      } catch (error: Exception) {
+        promise.reject("cache_failed", error.message ?: error.toString(), error)
+      }
+    }.start()
+  }
+
+  /** 清空图片缓存，返回释放的字节数。 */
+  @ReactMethod
+  fun clearImageCache(promise: Promise) {
+    Thread {
+      try {
+        val directory = File(reactApplicationContext.cacheDir, "images")
+        var freed = 0L
+        directory.listFiles()?.forEach { file ->
+          freed += file.length()
+          file.delete()
+        }
+        promise.resolve(freed.toDouble())
+      } catch (error: Exception) {
+        promise.reject("cache_failed", error.message ?: error.toString(), error)
+      }
+    }.start()
+  }
+
   private fun decodeJavascriptString(raw: String?): String {
     if (raw == null || raw == "null" || raw == "\"\"") {
       return ""

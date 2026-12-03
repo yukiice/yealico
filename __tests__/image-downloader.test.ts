@@ -1,4 +1,4 @@
-import { pickImageSource } from '../src/platform/imageDownloader';
+import { formatBytes, pickImageSource } from '../src/platform/imageDownloader';
 
 describe('pickImageSource', () => {
   const headers = { Referer: 'https://example.test/comic/1.html' };
@@ -36,5 +36,25 @@ describe('pickImageSource', () => {
       headers,
     );
     expect(source.uri).toBe('file:///cache/1.jpg');
+  });
+});
+
+describe('formatBytes', () => {
+  test('未读出或为空时显示 0 B', () => {
+    expect(formatBytes(undefined)).toBe('0 B');
+    expect(formatBytes(0)).toBe('0 B');
+  });
+
+  test('小于 1KB 按字节显示', () => {
+    expect(formatBytes(999)).toBe('999 B');
+  });
+
+  test('KB 用一位小数', () => {
+    expect(formatBytes(1536)).toBe('1.5 KB');
+  });
+
+  test('MB 以上取整，避免浮长串', () => {
+    expect(formatBytes(5 * 1024 * 1024)).toBe('5 MB');
+    expect(formatBytes(12.34 * 1024 * 1024)).toBe('12 MB');
   });
 });

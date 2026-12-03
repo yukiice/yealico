@@ -72,6 +72,8 @@ Yealico 的 `jsNeeded*` 标记是按阶段声明的（`jsNeededIndex` / `jsNeede
 因此阅读器的图片分两层：
 
 1. **主路径：原生下载到 cache + `file://` 渲染**（`downloadImage` → `src/platform/imageDownloader.ts`）。请求头由原生 `HttpURLConnection` 自己设，完全绕开 Fabric 对 `source.headers` 的处理；下载结果按 URL + 请求头哈希落盘，重读同一章直接命中缓存。并发 3 张，避免一次发几十个请求。
+
+   缓存不做自动淘汰（用户明确要求）：「我」页直接显示 `图片缓存 X MB · 清理`，点一下确认就清空（`getImageCacheSize` / `clearImageCache`）。
 2. **兜底：data URI 补救**。下载失败（例如不支持原生的环境）时，仍保留「`onError` → `fetch` → data URI」这条很险路径。
 
 这样正常章节不会再有「先 403 再补救」的往返：诊断面板里只剩 `gallery` 页面记录，没有 `图片加载失败 / 图片探测` 条目。

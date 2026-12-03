@@ -54,3 +54,49 @@ export function pickImageSource(
   const cached = local[uri] ?? rescued[uri];
   return cached ? { uri: cached } : { uri, headers };
 }
+
+interface NativeImageCache {
+  getImageCacheSize?(): Promise<number>;
+  clearImageCache?(): Promise<number>;
+}
+
+function cacheModule(): NativeImageCache | undefined {
+  return NativeModules.WebViewRenderer as NativeImageCache | undefined;
+}
+
+/** 图片缓存占用字节数；拿不到时返回 undefined，由界面显示“未知”。 */
+export async function getImageCacheSize(): Promise<number | undefined> {
+  const module = cacheModule();
+  if (!module?.getImageCacheSize) {
+    return undefined;
+  }
+  return module.getImageCacheSize();
+}
+
+/** 清空图片缓存，返回释放的字节数。 */
+export async function clearImageCache(): Promise<number> {
+  const module = cacheModule();
+  if (!module?.clearImageCache) {
+    return 0;
+  }
+  return module.clearImageCache();
+}
+
+/** 把字节数格式化成人类可读的大小。 */
+export function formatBytes(bytes: number | undefined): string {
+  if (bytes === undefined || !Number.isFinite(bytes) || bytes <= 0) {
+    return '0 B';
+  }
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const shown =
+    unit === 0 || value >= 10
+      ? String(Math.round(value))
+      : value.toFixed(1).replace(/\.0$/, '');
+  return `${shown} ${units[unit]}`;
+}
