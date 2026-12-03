@@ -2,7 +2,7 @@
 
 面向 Android 的规则驱动图片 / 漫画阅读器，目标是在声明支持的功能范围内运行用户已有的 Yealico 站点规则，而不是要求用户重写扩展。
 
-当前处于 **P5：引擎、站点链路与站内搜索可用，首页/详情已按设计稿改版**。Android 公开站点 List/Detail、漫画柜在线 Detail/Gallery、WebView、站点导入 UI、本地持久化、页面/列表、详情展示、连续滚动阅读器、章节连读、阅读进度恢复和站内搜索（`searchUrl` + `searchRule`）已跑通；首页 3 列封面网格 + 分类页签、详情页章节/浏览双页签已完成。登录/Cookie 尚未实现，不承诺全部规则兼容。开发自检页与调试入口已移除，引擎回归以 `npm test` 和兼容矩阵为准。
+当前处于 **P6：内置站点、站内会话 Cookie、图片原生下载与站内搜索均已跑通**。Android 公开站点 List/Detail/Gallery/Search、WebView（按抓取阶段启用）、站点导入与内置预设、本地持久化、页面/列表、详情展示、连续滚动阅读器、章节连读、阅读进度恢复、站内搜索（`searchUrl` + `searchRule`）均已验证；首页 3 列封面网格 + 分类页签、详情页章节/浏览双页签、站内全屏 WebView 会话取回真实 Cookie 已完成。登录/consent 仍不承诺全部规则兼容。开发自检页与调试入口已移除，引擎回归以 `npm test` 和兼容矩阵为准。
 
 站点导入（JSON/URL、去重、删除）已完成；二维码导入已移除——Yealico `v2:` 是 CloudKit 引用，密钥不在客户端，无法离线解码。规则明文需从客户端 Edit 或 macOS 容器 SQLite 取得，见 [QR 研究结论](docs/rules/qr-import.md)。
 
@@ -96,7 +96,7 @@ docs/architecture/       阶段基线与运行时记录
 ## 已知限制
 
 - UI：站点添加/删除、站点切换、页面选择、列表、详情展示、连续滚动与双页阅读（含右到左）、章节连读、阅读进度、站内搜索已实现；首页、详情与站点面板为浅色主题，阅读器仍是深色。
-- WebView 已能渲染并取 DOM，阅读器已接入单章节画廊；站点级 Cookie（手动粘贴 + WebView 回传）已支持，登录/consent 尚未实现，图片请求只补了规则头与默认 Referer。
+- WebView 已能渲染并取 DOM，阅读器已接入单章节画廊；站点级 Cookie 支持手动粘贴、WebView 回传，以及「打开网站并同步 Cookie」的站内全屏会话（登录/过风控后自动取回并合并）。图片由原生按 URL + 请求头哈希下载到缓存后以 `file://` 渲染，失败才回退 data URI；缓存可在「我」页查看与手动清理。登录/consent 仍不承诺全部规则兼容。
 - Android 真机已验证阿巴基猫公开 List/Detail、漫画柜 WebView 列表/详情/章节，以及 comicbz 列表/详情/阅读器、mangacopy 列表/详情；导入→列表→详情→章节→阅读→进度落盘→冷重启恢复链路已跑通。详见[验收记录](docs/architecture/p3-android-verification.md)与 [P5 记录](docs/architecture/p5-home-detail-ui.md)。
 - 二维码导入已移除（2026-10-22）：Yealico `v2:` 是 CloudKit 引用，离线不可解码；相机扫码、QR 解析层与原生依赖均已删除，导入只保留粘贴 JSON 与规则 URL。研究结论与取明文路径见 [QR 研究结论](docs/rules/qr-import.md)。
 - `+` 多 JSONPath、`$root` 完整语法、数学表达式 replacement、GBK/Big5 尚未实现或验证。
