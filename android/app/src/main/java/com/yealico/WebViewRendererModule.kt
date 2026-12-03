@@ -353,16 +353,21 @@ class WebViewRendererModule(
     }
     active = false
     handler.removeCallbacksAndMessages(null)
-    activeWebView?.apply {
+    val webView = activeWebView
+    activeWebView = null
+    // 先从窗口上摘下来再销毁：仍在 window 上时 destroy() 会让 Chromium
+    // 吐 "destroy() called while WebView is still attached"，并把 WebView 池
+    // 弄成不可用，后续渲染会一直不返回（阅读器卡在「正在加载章节图片」）。
+    (container.parent as? ViewGroup)?.removeView(container)
+    webView?.apply {
       stopLoading()
       webViewClient = WebViewClient()
       destroy()
     }
-    activeWebView = null
-    (container.parent as? ViewGroup)?.removeView(container)
   }
 
   private var sessionDialog: Dialog? = null
+  private var sessionRoot: ViewGroup? = null
   private var sessionWebView: WebView? = null
   private var sessionPromise: Promise? = null
 
@@ -449,6 +454,7 @@ class WebViewRendererModule(
       )
 
       sessionDialog = dialog
+      sessionRoot = root
       sessionWebView = webView
       sessionPromise = promise
       done.setOnClickListener { finishSession(url) }
@@ -469,18 +475,26 @@ class WebViewRendererModule(
     val cookies = manager.getCookie(url).orEmpty()
     manager.flush()
 
+    val dialog = sessionDialog
+    sessionDialog = null
+    dialog?.setOnCancelListener(null)
+    // 必须先关窗口再销毁：WebView 仍挂在 window 上时 destroy() 会让
+    // Chromium 留下 "destroy() called while WebView is still attached"，
+    // 后续阅读器的渲染会莫名卡住。
+    dialog?.dismiss()
+
+    val root = sessionRoot
+    sessionRoot = null
     val webView = sessionWebView
     sessionWebView = null
+    if (webView != null && root != null) {
+      root.removeView(webView)
+    }
     webView?.apply {
       stopLoading()
       webViewClient = WebViewClient()
       destroy()
     }
-
-    val dialog = sessionDialog
-    sessionDialog = null
-    dialog?.setOnCancelListener(null)
-    dialog?.dismiss()
 
     promise.resolve(cookies)
   }
