@@ -9,6 +9,7 @@ import type {
   RuleFetcher,
   RoutePlan,
 } from '../engine';
+import { upgradePhaseFlags } from './ruleFlagOverrides';
 
 /** 规则来源：粘贴、规则 URL、应用内置预设。三者共用同一条导入管线。 */
 export type RuleImportSource = 'paste' | 'url' | 'preset';
@@ -96,8 +97,21 @@ function parseRuleJson(
   const extracted = isRecord(parsed.meta) && isRecord(parsed.urls) && isRecord(parsed.rules)
     ? (parsed as unknown as ExtractedYealicoSite)
     : undefined;
-  const rule = extracted
-    ? toRuleDocument(extracted)
+  // 旧规则可能只写了部分 jsNeeded*；按域名补齐后再建计划，否则图库会退回 HTTP。
+  const upgraded = extracted
+    ? {
+        ...extracted,
+        meta: {
+          ...extracted.meta,
+          flags: upgradePhaseFlags(
+            extracted.meta.domain,
+            extracted.meta.flags,
+          ),
+        },
+      }
+    : undefined;
+  const rule = upgraded
+    ? toRuleDocument(upgraded)
     : (parsed as RuleDocument);
   const plan = buildRoutePlan(rule);
   const fatal = plan.unsupported.filter(

@@ -43,7 +43,7 @@ Yealico 的 `jsNeeded*` 标记是按阶段声明的（`jsNeededIndex` / `jsNeede
 | 拷贝漫画 | `jsNeededIndex,jsNeededDetail` | 追加 `jsNeededGallery` |
 | Māngabz | `jsNeededDetail` | `jsNeededIndex,jsNeededDetail,jsNeededGallery` |
 
-**注意**：设备上已导入的站点保存的是当时的规则原文，不会自动带上新标记，需要重新导入（或等后续做规则迁移）。
+**旧数据的处理**：已导入的站点保存的是当时的规则原文，不可能全部重新导入。`src/app/ruleFlagOverrides.ts` 按域名维护一张「现行阶段标记」表，导入/重建规则时补齐缺失项（只增不减，不认识的域名不动）。这样站点 id（规则原文哈希）不变，已保存的阅读进度与 Cookie 也不会失联。
 
 ## 3. 漫画柜接入实证
 
@@ -108,6 +108,5 @@ Yealico 的 `jsNeeded*` 标记是按阶段声明的（`jsNeededIndex` / `jsNeede
 
 ## 8. 未做
 
-- 已装站点的规则标记迁移。
 - 内置站点目前只有漫画柜一条。
 - 「闪退」暂不处理（2026-11-30 确认延后）：`logcat -b crash` 无 Yealico 崩溃栈，无法定位；返回键导致的“重载”与图片 403 均已修复，若再现则按新问题重新排查。
