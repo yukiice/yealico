@@ -73,6 +73,10 @@ Yealico 的 `jsNeeded*` 标记是按阶段声明的（`jsNeededIndex` / `jsNeede
 
 同时把 HTTP 状态码和原生 `onError` 文案写进诊断——`<Image>` 只给布尔结果，没有这两项无法区分 403、404 与超时。
 
+图片请求头还会带上站点级 Cookie（`imageHeaders` 的第四个参数），照顾那些按会话而不只是 Referer 校验的图床；规则里已显式声明的 Cookie 优先，不会被覆盖。
+
+注意图片 CDN 与主站可能不在同一条 DNS/代理链路：实测某条代理线路下 `www.manhuagui.com` 可通、`eu.hamreus.com` 却 `unknown host`，此时图片必然失败，与请求头无关。
+
 彻底修法可以关闭 Fabric 验证，或换用支持自定义请求头的图片组件，但影响面较大，暂未动。
 
 ## 6. 站内会话与 Cookie

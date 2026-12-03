@@ -179,6 +179,7 @@ export function imageHeaders(
   rule: RuleDocument,
   domain: string,
   baseUrl?: string,
+  cookie?: string,
 ): Record<string, string> {
   const headers: Record<string, string> = { ...(rule.headers ?? {}) };
   const hasHeader = (name: string): boolean =>
@@ -201,6 +202,10 @@ export function imageHeaders(
   }
   if (!hasHeader('accept')) {
     headers.Accept = 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8';
+  }
+  // 部分图床按会话校验（不只是 Referer），站点级 Cookie 必须一起带上。
+  if (cookie && !hasHeader('cookie')) {
+    headers.Cookie = cookie;
   }
   return headers;
 }
@@ -326,8 +331,8 @@ export function ReaderScreen({
   const chapterKey = useMemo(() => progressKeyFor(chapter), [chapter]);
   const chapterUrl = typeof chapter.url === 'string' ? chapter.url : '';
   const headers = useMemo(
-    () => imageHeaders(rule, domain, chapterUrl),
-    [chapterUrl, domain, rule],
+    () => imageHeaders(rule, domain, chapterUrl, cookie),
+    [chapterUrl, cookie, domain, rule],
   );
   const restored = useMemo(
     () => (chapterKey ? progress.get(siteId, chapterKey) : undefined),

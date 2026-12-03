@@ -1,12 +1,43 @@
 import {
   CHROME_AUTO_HIDE_MS,
   estimateOffset,
+  imageHeaders,
   isTapGesture,
   preloadWindow,
   resolveReaderTap,
   TAP_MAX_MS,
   TAP_SLOP,
 } from '../src/app/ReaderScreen';
+import type { RuleDocument } from '../src/engine';
+
+describe('imageHeaders', () => {
+  const rule = { headers: {} } as unknown as RuleDocument;
+
+  test('带上站点 Cookie，供按会话校验的图床使用', () => {
+    const headers = imageHeaders(
+      rule,
+      'www.manhuagui.com',
+      'https://www.manhuagui.com/comic/1/2.html#p=1',
+      'sid=abc; token=1',
+    );
+    expect(headers.Cookie).toBe('sid=abc; token=1');
+    expect(headers.Referer).toBe('https://www.manhuagui.com/comic/1/2.html');
+  });
+
+  test('没有 Cookie 时不添加该头', () => {
+    const headers = imageHeaders(rule, 'example.test');
+    expect(headers.Cookie).toBeUndefined();
+  });
+
+  test('规则显式给了 Cookie 时不被站点 Cookie 覆盖', () => {
+    const withCookie = {
+      headers: { cookie: 'explicit=1' },
+    } as unknown as RuleDocument;
+    const headers = imageHeaders(withCookie, 'example.test', undefined, 'sid=abc');
+    expect(headers.cookie).toBe('explicit=1');
+    expect(headers.Cookie).toBeUndefined();
+  });
+});
 
 describe('isTapGesture', () => {
   const at = (x: number, y: number, ms = 0) => ({ x, y, at: 1_000 + ms });
