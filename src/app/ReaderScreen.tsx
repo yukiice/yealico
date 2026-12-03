@@ -18,6 +18,7 @@ import type { DebugSession } from './debugReport';
 import { progressKeyFor } from './readingProgress';
 import type { ReadingProgressRepository } from './readingProgress';
 import { createRuleFetcherForPlan } from './ruleFetcherForPlan';
+import { downloadImageToFile, pickImageSource } from '../platform/imageDownloader';
 import { useAndroidBack } from './useAndroidBack';
 
 /** 首次进入章节只拉这么多页，避免点开就发几十个请求。 */
@@ -368,6 +369,43 @@ export function ReaderScreen({
    * 请求头正常）把图取回来转成 data URI，只对已失败的几张生效。
    */
   const [rescued, setRescued] = useState<Record<string, string>>({});
+  /** 原生下载到 cache 的 file:// 地址；图床要的请求头由下载器负责。 */
+  const [local, setLocal] = useState<Record<string, string>>({});
+
+  // 先把图下载到本地再渲染：`<Image>` 在 Fabric 下不应用请求头，直连会被图床 403。
+  // 并发 3 张，失败就交给原来的 onError → data URI 补救兜底。
+  useEffect(() => {
+    if (images.length === 0) {
+      return;
+    }
+    let cancelled = false;
+    const queue = images.filter(uri => !local[uri] && !rescued[uri]);
+    if (queue.length === 0) {
+      return;
+    }
+    const worker = async (): Promise<void> => {
+      while (!cancelled && queue.length > 0) {
+        const next = queue.shift();
+        if (!next) {
+          return;
+        }
+        try {
+          const file = await downloadImageToFile(next, headers);
+          if (!cancelled) {
+            setLocal(current =>
+              current[next] ? current : { ...current, [next]: file },
+            );
+          }
+        } catch {
+          // 下载失败不阻断阅读：保留原地址，失败后再走 data URI 补救。
+        }
+      }
+    };
+    Promise.all([worker(), worker(), worker()]).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [headers, images, local, rescued]);
   const [tokens, setTokens] = useState<Record<number, number>>({});
   const [laidOut, setLaidOut] = useState(0);
   const [restoreDone, setRestoreDone] = useState(!needsRestore);
@@ -965,9 +1003,7 @@ export function ReaderScreen({
               }}>
               <Image
                 key={tokens[position] ?? 0}
-                source={
-                  rescued[uri] ? { uri: rescued[uri] } : { uri, headers }
-                }
+                source={pickImageSource(uri, local, rescued, headers)}
                 style={[
                   styles.image,
                   { aspectRatio: aspects[uri] ?? DEFAULT_ASPECT_RATIO },
@@ -1030,9 +1066,7 @@ export function ReaderScreen({
                     {ordered.map(({ uri, original }) => (
                       <Image
                         key={`${screenIndex}:${original}:${uri}`}
-                        source={
-                          rescued[uri] ? { uri: rescued[uri] } : { uri, headers }
-                        }
+                        source={pickImageSource(uri, local, rescued, headers)}
                         style={styles.spreadImage}
                         resizeMode="contain"
                         onError={event =>

@@ -17,12 +17,16 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.net.Uri
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.UiThreadUtil
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -497,6 +501,80 @@ class WebViewRendererModule(
     }
 
     promise.resolve(cookies)
+  }
+
+  /**
+   * 带请求头下载图片到缓存目录，返回 file:// URI。
+   *
+   * 为什么不用 `<Image source={{uri, headers}}>`：新架构（Fabric）下这条
+   * 路径实测不会把 headers 发出去，需要 Referer/UA/Cookie 的图床一律 403。
+   * 这里用 HttpURLConnection 自己下载，请求头完全可控，也不占 base64 内存。
+   */
+  @ReactMethod
+  fun downloadImage(url: String, headers: ReadableMap?, promise: Promise) {
+    Thread {
+      try {
+        val directory = File(reactApplicationContext.cacheDir, "images").apply { mkdirs() }
+        val key = MessageDigest.getInstance("SHA-1")
+          .digest((url + headerSignature(headers)).toByteArray())
+          .joinToString("") { "%02x".format(it) }
+        val file = File(directory, key)
+        if (file.exists() && file.length() > 0L) {
+          promise.resolve(Uri.fromFile(file).toString())
+          return@Thread
+        }
+
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 20_000
+        connection.readTimeout = 20_000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+        connection.setRequestProperty("Accept-Encoding", "identity")
+        headers?.let { map ->
+          val iterator = map.keySetIterator()
+          while (iterator.hasNextKey()) {
+            val name = iterator.nextKey()
+            val value = map.getString(name)
+            if (name.isNotEmpty() && !value.isNullOrEmpty()) {
+              connection.setRequestProperty(name, value)
+            }
+          }
+        }
+        connection.connect()
+        val code = connection.responseCode
+        if (code !in 200..299) {
+          connection.disconnect()
+          promise.reject("http_$code", "HTTP $code for $url")
+          return@Thread
+        }
+        val temporary = File(directory, "$key.tmp")
+        connection.inputStream.use { input ->
+          temporary.outputStream().use { output -> input.copyTo(output) }
+        }
+        connection.disconnect()
+        if (!temporary.renameTo(file)) {
+          temporary.delete()
+          promise.reject("cache_write_failed", "cannot write $url")
+          return@Thread
+        }
+        promise.resolve(Uri.fromFile(file).toString())
+      } catch (error: Exception) {
+        promise.reject("download_failed", error.message ?: error.toString(), error)
+      }
+    }.start()
+  }
+
+  /** 把请求头拼成稳定字符串，作为缓存 key 的一部分。 */
+  private fun headerSignature(headers: ReadableMap?): String {
+    if (headers == null) {
+      return ""
+    }
+    val names = mutableListOf<String>()
+    val iterator = headers.keySetIterator()
+    while (iterator.hasNextKey()) {
+      names.add(iterator.nextKey())
+    }
+    return names.sorted().joinToString("&") { "$it=${headers.getString(it).orEmpty()}" }
   }
 
   private fun decodeJavascriptString(raw: String?): String {
