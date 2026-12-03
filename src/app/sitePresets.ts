@@ -1,5 +1,8 @@
 import type { ExtractedYealicoSite } from '../engine';
-import { MANHUAGUI_RULE_JSON } from '../engine/real-rules.generated';
+import {
+  MANGACOPY_RULE_JSON,
+  MANHUAGUI_RULE_JSON,
+} from '../engine/real-rules.generated';
 
 /**
  * 应用内置站点。
@@ -24,8 +27,15 @@ export const SITE_PRESETS: readonly SitePreset[] = [
     id: 'manhuagui',
     name: '漫画柜（简体）',
     domain: 'www.manhuagui.com',
-    summary: '公开页：列表 / 详情 / 图库可用，章节图片需 WebView 渲染',
+    summary: '公开页：列表 / 详情 / 图库 / 搜索可用，章节图片需 WebView 渲染',
     rule: MANHUAGUI_RULE_JSON as unknown as ExtractedYealicoSite,
+  },
+  {
+    id: 'mangacopy',
+    name: '拷貝漫畫',
+    domain: 'mangacopy.com',
+    summary: '需先登录：在站点操作里「打开网站并同步 Cookie」完成登录后才能看章节',
+    rule: MANGACOPY_RULE_JSON as unknown as ExtractedYealicoSite,
   },
 ];
 

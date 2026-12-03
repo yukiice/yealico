@@ -18,8 +18,20 @@ import type { DebugSession } from './debugReport';
 import { progressKeyFor } from './readingProgress';
 import type { ReadingProgressRepository } from './readingProgress';
 import { createRuleFetcherForPlan } from './ruleFetcherForPlan';
+import { imageHeaders } from './imageHeaders';
 import { downloadImageToFile, pickImageSource } from '../platform/imageDownloader';
 import { useAndroidBack } from './useAndroidBack';
+
+/** 匿名访问拿不到章节图片的站点：必须先登录，再回传 Cookie。 */
+export const LOGIN_REQUIRED_DOMAINS = ['mangacopy.com'];
+
+/** 判断当前站点是否属于「未登录就没图」的站点。 */
+export function needsLoginForImages(domain: string): boolean {
+  const name = domain.trim().toLowerCase();
+  return LOGIN_REQUIRED_DOMAINS.some(
+    item => name === item || name.endsWith(`.${item}`),
+  );
+}
 
 /** 首次进入章节只拉这么多页，避免点开就发几十个请求。 */
 export const INITIAL_PAGE_BUDGET = 4;
@@ -165,51 +177,7 @@ export function nextPageBudget(
 }
 
 /** 图片请求默认 UA：与站点反爬要求的浏览器形态一致。 */
-export const IMAGE_USER_AGENT =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ' +
-  'AppleWebKit/537.36 (KHTML, like Gecko) ' +
-  'Chrome/126.0.0.0 Safari/537.36';
-
-/**
- * 图片请求头：沿用规则头，缺 Referer / UA / Accept 时补浏览器默认值。
- *
- * 图床普遍按 Referer 和 UA 防盗链；漫画柜站点对缺 UA 的请求直接 403，
- * 图片同域，因此这里统一按浏览器行为补齐。规则显式给出的头优先。
- */
-export function imageHeaders(
-  rule: RuleDocument,
-  domain: string,
-  baseUrl?: string,
-  cookie?: string,
-): Record<string, string> {
-  const headers: Record<string, string> = { ...(rule.headers ?? {}) };
-  const hasHeader = (name: string): boolean =>
-    Object.keys(headers).some(key => key.toLowerCase() === name);
-  if (!hasHeader('referer')) {
-    // 图床常校验章节页 Referer，而不只是域名根路径。
-    // 浏览器发 Referer 时会去掉 fragment，这里同样剥掉，否则严格比对的图床会 403。
-    const stripped = baseUrl ? baseUrl.split('#')[0] : '';
-    const referer = /^https?:/i.test(stripped)
-      ? stripped
-      : domain
-        ? `https://${domain}/`
-        : '';
-    if (referer) {
-      headers.Referer = referer;
-    }
-  }
-  if (!hasHeader('user-agent')) {
-    headers['User-Agent'] = IMAGE_USER_AGENT;
-  }
-  if (!hasHeader('accept')) {
-    headers.Accept = 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8';
-  }
-  // 部分图床按会话校验（不只是 Referer），站点级 Cookie 必须一起带上。
-  if (cookie && !hasHeader('cookie')) {
-    headers.Cookie = cookie;
-  }
-  return headers;
-}
+export { IMAGE_USER_AGENT, imageHeaders } from './imageHeaders';
 
 export interface ImageBlock {
   y: number;
@@ -1098,6 +1066,12 @@ export function ReaderScreen({
                 {error}
               </Text>
             ) : null}
+            {needsLoginForImages(domain) ? (
+              <Text style={styles.loginHint}>
+                该站点需登录后才返回章节图片：去「我 → 切换站点 → ⋯ →
+                打开网站并同步 Cookie」，在站内登录后点“完成”，再重新打开本章。
+              </Text>
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -1297,6 +1271,14 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
     textAlign: 'center',
+  },
+  loginHint: {
+    color: '#fbd38d',
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: 'center',
+    marginTop: 14,
+    paddingHorizontal: 28,
   },
   info: {
     color: '#cbd5e1',

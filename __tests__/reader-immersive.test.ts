@@ -3,6 +3,7 @@ import {
   estimateOffset,
   imageHeaders,
   isTapGesture,
+  needsLoginForImages,
   preloadWindow,
   resolveReaderTap,
   TAP_MAX_MS,
@@ -36,6 +37,21 @@ describe('imageHeaders', () => {
     const headers = imageHeaders(withCookie, 'example.test', undefined, 'sid=abc');
     expect(headers.cookie).toBe('explicit=1');
     expect(headers.Cookie).toBeUndefined();
+  });
+});
+
+describe('needsLoginForImages', () => {
+  test('拷贝漫画未登录拿不到图片', () => {
+    expect(needsLoginForImages('mangacopy.com')).toBe(true);
+    expect(needsLoginForImages('www.mangacopy.com')).toBe(true);
+  });
+
+  test('其他站点不提示', () => {
+    expect(needsLoginForImages('www.manhuagui.com')).toBe(false);
+  });
+
+  test('后缀相似的域名不算命中', () => {
+    expect(needsLoginForImages('notmangacopy.com')).toBe(false);
   });
 });
 

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -35,6 +34,8 @@ import {
   getImageCacheSize,
 } from '../platform/imageDownloader';
 import { BottomNav } from './BottomNav';
+import { CachedImage } from './CachedImage';
+import { imageHeaders } from './imageHeaders';
 import type { BottomTab } from './BottomNav';
 import { lightTheme as theme } from './theme';
 
@@ -73,6 +74,13 @@ export function SiteWorkspace({
     return rebuilt?.rule ?? site.rule;
   }, [site.raw, site.rule, site.source]);
   const pages = useMemo(() => listRulePages(rule), [rule]);
+  // 封面也要带 Referer/UA/Cookie：拷贝漫画的图床对裸请求不友好，
+  // 列表会出现「标题有、图全空」。
+  const coverHeaders = useMemo(
+    () =>
+      imageHeaders(rule, site.domain, `https://${site.domain}/`, site.cookies),
+    [rule, site.cookies, site.domain],
+  );
   const [page, setPage] = useState<number | undefined>(() =>
     defaultPageFor(rule),
   );
@@ -413,8 +421,9 @@ export function SiteWorkspace({
                   style={styles.card}
                   onPress={() => setSelectedItem(item)}>
                   {item.cover ? (
-                    <Image
-                      source={{ uri: item.cover }}
+                    <CachedImage
+                      uri={item.cover}
+                      headers={coverHeaders}
                       style={styles.cover}
                       resizeMode="cover"
                     />

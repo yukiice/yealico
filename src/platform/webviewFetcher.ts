@@ -44,12 +44,17 @@ export function createWebViewRuleFetcher(
         request.headers['User-Agent'] ?? request.headers['user-agent'];
       const cookie =
         request.headers.Cookie ?? request.headers.cookie ?? options.cookie;
-      const rendered = await renderer.render(request.url, {
-        waitForSelector: request.waitForSelector,
-        timeoutMs,
-        ...(userAgent ? { userAgent } : {}),
-        ...(cookie ? { cookie } : {}),
-      });
+
+      const rendered = await renderWithRetry(
+        () =>
+          renderer.render(request.url, {
+            waitForSelector: request.waitForSelector,
+            timeoutMs,
+            ...(userAgent ? { userAgent } : {}),
+            ...(cookie ? { cookie } : {}),
+          }),
+        request.url,
+      );
       if (rendered.cookie && options.onCookies) {
         options.onCookies(rendered.cookie);
       }
@@ -60,6 +65,50 @@ export function createWebViewRuleFetcher(
       };
     },
   };
+}
+
+/** 首次失败后等这么久再重试：站点限流通常几秒内就缓解。 */
+export const RENDER_RETRY_DELAY_MS = 3_000;
+
+/** 只重试「可能自己会好」的错误：超时、忙、429/5xx。 */
+export function isRetryableRenderError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/timed out|busy/i.test(message)) {
+    return true;
+  }
+  const status = message.match(/http_(\d{3})|HTTP (\d{3})/i);
+  if (status) {
+    const code = Number(status[1] ?? status[2]);
+    return code === 429 || code >= 500;
+  }
+  return false;
+}
+
+/**
+ * 拷贝漫画这类站点在短时间多次打开后会限流（详情页章节列表不再渲染）。
+ * 一次重试能接住大部分偶发超时；仍失败则把原错误抛回去，由界面提示重试。
+ */
+async function renderWithRetry<T>(
+  render: () => Promise<T>,
+  url: string,
+): Promise<T> {
+  try {
+    return await render();
+  } catch (error) {
+    if (!isRetryableRenderError(error)) {
+      throw error;
+    }
+    await new Promise<void>(resolve => {
+      setTimeout(resolve, RENDER_RETRY_DELAY_MS);
+    });
+    try {
+      return await render();
+    } catch (retryError) {
+      const message =
+        retryError instanceof Error ? retryError.message : String(retryError);
+      throw new Error(`${message}: ${url}`);
+    }
+  }
 }
 
 /**
